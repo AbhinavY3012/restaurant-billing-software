@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import { Pool } from 'pg';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { env } from '../config/env';
 
 export interface Queryable {
@@ -113,16 +113,18 @@ export async function initDatabase(): Promise<void> {
   if (initialized) return;
 
   // 1. Try connecting to external PostgreSQL first
+  const hasExternalUrl = Boolean(process.env.BILLING_DATABASE_URL);
+  const isLocalDb =
+    env.databaseUrl.includes('localhost') || env.databaseUrl.includes('127.0.0.1');
   const useSsl =
     process.env.BILLING_DB_SSL === 'true' ||
-    env.databaseUrl.includes('render.com') ||
-    env.databaseUrl.includes('sslmode=require');
+    (!isLocalDb && hasExternalUrl);
 
   const candidate = new Pool({
     connectionString: env.databaseUrl,
-    max: 20,
+    max: 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 2000,
+    connectionTimeoutMillis: hasExternalUrl ? 15000 : 2000,
     ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 
@@ -133,15 +135,22 @@ export async function initDatabase(): Promise<void> {
     initialized = true;
     console.log('[db] Connected to external PostgreSQL.');
     return;
-  } catch {
+  } catch (err) {
     await candidate.end().catch(() => undefined);
-    console.log('[db] External PostgreSQL unreachable; starting embedded PGlite PostgreSQL...');
+    const reason = err instanceof Error ? err.message : String(err);
+    if (process.env.RENDER === 'true' || hasExternalUrl) {
+      throw new Error(
+        `External PostgreSQL connection failed (${reason}). On Render, ensure BILLING_DATABASE_URL is set to your Render PostgreSQL Internal Database URL (embedded PGlite is skipped to stay within 512MB RAM).`
+      );
+    }
+    console.log(`[db] External PostgreSQL unreachable (${reason}); starting embedded PGlite PostgreSQL...`);
   }
 
-  // 2. Fallback to embedded persistent PGlite PostgreSQL
+  // 2. Fallback to embedded persistent PGlite PostgreSQL (local dev only)
+  const { PGlite: PGliteClass } = await import('@electric-sql/pglite');
   const dataDir = path.resolve(__dirname, '../../../../.billing-pgdata');
   fs.mkdirSync(dataDir, { recursive: true });
-  pgliteDb = new PGlite(dataDir);
+  pgliteDb = new PGliteClass(dataDir);
   await pgliteDb.waitReady;
 
   const adapter: Queryable = {
