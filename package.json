@@ -1,0 +1,22 @@
+{
+  "name": "dineflow-billing-software",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "packages/*",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @billing/shared-types && npm run build -w @billing/validation && npm run build -w @billing/billing-engine && npm run build -w @billing/printer-core",
+    "build:server": "npm run build -w @billing/server",
+    "build:web": "npm run build -w @billing/web",
+    "build": "npm run build:packages && npm run build:server && npm run build:web",
+    "start": "node apps/server/dist/index.js",
+    "migrate": "npm run migrate -w @billing/server",
+    "seed": "npm run seed -w @billing/server",
+    "dev:server": "npm run dev -w @billing/server",
+    "dev:web": "npm run dev -w @billing/web",
+    "test:engine": "npm test -w @billing/billing-engine"
+  }
+}
