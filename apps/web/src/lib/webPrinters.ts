@@ -85,34 +85,64 @@ class WebUsbPrinterAdapter implements PrinterAdapter {
   }
 }
 
+const BLE_PRINTER_SERVICES = [
+  '000018f0-0000-1000-8000-00805f9b34fb', // Common BLE thermal printer service
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455', // ISSC / Microchip transparent UART
+  '0000ff00-0000-1000-8000-00805f9b34fb', // Generic thermal printer service
+  '0000ffe0-0000-1000-8000-00805f9b34fb', // HM-10 / JDY serial BLE
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // Star / ESC-POS BLE service
+];
+
 /**
- * Web Bluetooth capability adapter — browsers only support BLE GATT, not classic SPP receipt printers
- * unless the printer exposes a custom GATT writable characteristic.
+ * Web Bluetooth BLE GATT Thermal Printer Adapter.
+ * Supports BLE ESC/POS printers that expose a writable GATT characteristic.
+ * Classic-only Bluetooth SPP printers are not exposed by browser Web Bluetooth APIs.
  */
 class WebBluetoothPrinterAdapter implements PrinterAdapter {
   readonly type = 'bluetooth' as const;
+  private device: any = null;
+  private characteristic: any = null;
 
   async isAvailable(): Promise<{ available: boolean; reason?: string }> {
     const nav = navigator as any;
     if (!nav.bluetooth) {
       return {
         available: false,
-        reason: 'Web Bluetooth is unavailable. Use Android/iOS native app or System Print on desktop.',
+        reason: 'Web Bluetooth is unavailable on this browser (use Chrome on Android/Windows over HTTPS, or System Print).',
       };
     }
     return {
       available: true,
-      reason: 'Browser Bluetooth supports BLE GATT printers only; classic SPP printers require the Android/iOS app.',
+      reason: 'Supports BLE thermal printers (make sure Bluetooth & Location are ON).',
     };
   }
 
   async scan(): Promise<DiscoveredPrinter[]> {
     const nav = navigator as any;
     if (!nav.bluetooth) throw new Error('Web Bluetooth is not supported in this browser.');
-    const dev = await nav.bluetooth.requestDevice({ acceptAllDevices: true });
+
+    let dev: any;
+    try {
+      dev = await nav.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: BLE_PRINTER_SERVICES,
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      if (msg.toLowerCase().includes('cancel')) {
+        throw new Error(
+          'No Bluetooth printer selected. Turn ON Printer, Phone Bluetooth & Location (GPS). If your printer is Classic Bluetooth only (not BLE), use USB OTG or System Print.'
+        );
+      }
+      throw err;
+    }
+
+    this.device = dev;
+    await this.bindGattCharacteristic(dev);
+
     return [
       {
-        name: dev.name || 'Bluetooth Printer',
+        name: dev.name || 'Bluetooth Thermal Printer',
         address: dev.id,
         type: 'bluetooth',
         supported: true,
@@ -120,14 +150,84 @@ class WebBluetoothPrinterAdapter implements PrinterAdapter {
     ];
   }
 
-  async connect(): Promise<void> {
-    throw new Error('Direct ESC/POS Bluetooth SPP printing requires the native Android/iOS app or USB/System Print.');
+  private async bindGattCharacteristic(dev: any): Promise<void> {
+    if (!dev?.gatt) {
+      throw new Error('Selected Bluetooth device does not support BLE GATT.');
+    }
+    const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+    const services: any[] = await server.getPrimaryServices();
+
+    for (const svc of services) {
+      const chars: any[] = await svc.getCharacteristics();
+      const writable = chars.find(
+        (c) => c.properties?.writeWithoutResponse || c.properties?.write
+      );
+      if (writable) {
+        this.characteristic = writable;
+        return;
+      }
+    }
+    throw new Error(
+      'Connected to Bluetooth device, but no writable BLE print characteristic was found. This printer may be Classic Bluetooth (SPP) only — use USB OTG or System Print.'
+    );
   }
 
-  async disconnect(): Promise<void> {}
+  async connect(printer: PrinterConfig): Promise<void> {
+    const nav = navigator as any;
+    if (!nav.bluetooth) throw new Error('Web Bluetooth is not supported in this browser.');
 
-  async printRaw(): Promise<void> {
-    throw new Error('Bluetooth ESC/POS stream requires native mobile adapter.');
+    if (this.device && (this.device.id === printer.address || !printer.address)) {
+      await this.bindGattCharacteristic(this.device);
+      return;
+    }
+
+    if (typeof nav.bluetooth.getDevices === 'function') {
+      const known: any[] = await nav.bluetooth.getDevices();
+      const match = known.find((d) => d.id === printer.address);
+      if (match) {
+        this.device = match;
+        await this.bindGattCharacteristic(match);
+        return;
+      }
+    }
+
+    const found = await this.scan();
+    if (!found.length) {
+      throw new Error('Bluetooth printer not selected.');
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    try {
+      if (this.device?.gatt?.connected) {
+        this.device.gatt.disconnect();
+      }
+    } catch {
+      // ignore disconnect errors
+    }
+    this.characteristic = null;
+  }
+
+  async printRaw(bytes: Uint8Array): Promise<void> {
+    if (!this.characteristic) {
+      if (this.device) {
+        await this.bindGattCharacteristic(this.device);
+      } else {
+        throw new Error('Bluetooth BLE printer is not connected. Tap Scan Printers first.');
+      }
+    }
+
+    // Send ESC/POS payload in safe 100-byte BLE MTU chunks
+    const chunkSize = 100;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const chunk = bytes.slice(offset, offset + chunkSize);
+      if (this.characteristic.properties?.writeWithoutResponse && typeof this.characteristic.writeValueWithoutResponse === 'function') {
+        await this.characteristic.writeValueWithoutResponse(chunk);
+      } else {
+        await this.characteristic.writeValue(chunk);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
   }
 }
 

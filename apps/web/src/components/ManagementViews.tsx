@@ -426,7 +426,7 @@ export function PrinterSettingsView() {
       if (found[0]) {
         setName(found[0].name);
         setAddress(found[0].address);
-        setMsg(`Found printer: ${found[0].name} (${found[0].address})`);
+        setMsg(`Connected & ready: ${found[0].name}`);
       }
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Scan cancelled or failed');
@@ -461,8 +461,59 @@ export function PrinterSettingsView() {
       await webPrinterService.testPrint(business?.name || 'DineFlow POS', paperWidth);
       setMsg('Test receipt sent to thermal printer!');
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Connect a compatible printer first or use System Print.');
+      setMsg(
+        err instanceof Error
+          ? `${err.message} (Tip: Use "System Print" below if using Android Print / RawBT / Classic Bluetooth.)`
+          : 'Connect a compatible printer first or use System Print.'
+      );
     }
+  };
+
+  const handleSystemTestPrint = () => {
+    if (!business) return;
+    printViaSystemDialog({
+      business,
+      paperWidth,
+      invoice: {
+        id: 'test-print',
+        businessId: business.id,
+        invoiceNumber: 'TEST-001',
+        orderType: 'dine_in',
+        tableNumber: '1',
+        items: [
+          {
+            productId: 'sample',
+            productName: 'Test Print Item',
+            quantity: 1,
+            unitPrice: 100,
+            grossAmount: 100,
+            discountPercent: 0,
+            discountTotal: 0,
+            taxableAmount: 100,
+            gstPercent: 5,
+            cgstAmount: 2.5,
+            sgstAmount: 2.5,
+            gstAmount: 5,
+            lineTotal: 105,
+          },
+        ],
+        subtotal: 100,
+        discountAmount: 0,
+        billDiscountPercent: 0,
+        cgstAmount: 2.5,
+        sgstAmount: 2.5,
+        gstAmount: 5,
+        roundOff: 0,
+        grandTotal: 105,
+        paymentMethod: 'cash',
+        status: 'paid',
+        cashierId: 'system',
+        deviceId: 'web-pos',
+        syncStatus: 'synced',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
   };
 
   return (
@@ -516,9 +567,10 @@ export function PrinterSettingsView() {
 
         {msg && <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">{msg}</p>}
 
-        <div className="flex gap-2">
-          <button type="submit" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold uppercase cursor-pointer">Save Printer</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className="flex-1 min-w-[140px] py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold uppercase cursor-pointer">Save Printer</button>
           <button type="button" onClick={handleTestPrint} className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold cursor-pointer">Test Print</button>
+          <button type="button" onClick={handleSystemTestPrint} className="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold cursor-pointer">System Print</button>
         </div>
       </form>
 
