@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .billing-pgdata/
+.billing-pgdata.bak/
 .env
 .env.local
 *.log

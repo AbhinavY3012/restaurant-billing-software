@@ -68,7 +68,7 @@ printersRouter.get('/settings', async (req: AuthedRequest, res) => {
   res.json({ settings: result.rows[0] || null });
 });
 
-printersRouter.put('/settings', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+printersRouter.put('/settings', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const { defaultGstPercent, enableRoundOff, receiptFooter, autoPrintOnInvoice, defaultPaperWidth } = req.body || {};
   const result = await pool.query(
     `UPDATE business_settings

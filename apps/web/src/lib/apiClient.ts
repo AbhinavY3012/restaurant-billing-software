@@ -20,7 +20,15 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error ? JSON.stringify(errBody.error) : `Request failed (${res.status})`);
+    const msg =
+      typeof errBody.error === 'string'
+        ? errBody.error
+        : errBody.error
+          ? JSON.stringify(errBody.error)
+          : res.status >= 500
+            ? `Server error (${res.status}). Make sure the backend server is running on port 4100 (npm run dev:server).`
+            : `Request failed (${res.status})`;
+    throw new Error(msg);
   }
   return res.json() as Promise<T>;
 }

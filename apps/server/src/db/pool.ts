@@ -33,6 +33,24 @@ async function ensureSchemaAndSeed(db: Queryable, isPglite: boolean): Promise<vo
     console.log('[db] Applied initial PostgreSQL schema.');
   }
 
+  // Ensure manager role & user tracking columns exist on already-initialized databases
+  const managerRoleSql = `
+    ALTER TABLE roles DROP CONSTRAINT IF EXISTS roles_name_check;
+    ALTER TABLE roles ADD CONSTRAINT roles_name_check CHECK (name IN ('owner', 'admin', 'manager', 'cashier', 'staff'));
+    INSERT INTO roles (name, description) VALUES
+      ('manager', 'Billing software manager created by admin with full POS billing access')
+    ON CONFLICT (name) DO NOTHING;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS hotel_name VARCHAR(120);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS hotel_logo TEXT;
+  `;
+  if (isPglite) {
+    await pgliteDb!.exec(managerRoleSql);
+  } else {
+    await db.query(managerRoleSql);
+  }
+
   // Ensure demo owner & catalog exist if businesses table is empty
   const bizCount = await db.query(`SELECT COUNT(*)::int AS cnt FROM businesses`);
   if (Number(bizCount.rows[0]?.cnt || 0) === 0) {

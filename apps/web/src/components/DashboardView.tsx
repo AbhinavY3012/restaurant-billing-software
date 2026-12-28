@@ -1,22 +1,81 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
-import { IndianRupee, Receipt, TrendingUp, Clock, CheckCircle2 } from 'lucide-react';
+import { IndianRupee, Receipt, TrendingUp, Clock, CheckCircle2, RefreshCw } from 'lucide-react';
 import { usePosStore } from '../store/usePosStore';
 
 export function DashboardView() {
-  const { dashboard, invoices, orders } = usePosStore();
+  const { dashboard, invoices, orders, syncAll } = usePosStore();
   const [chartTab, setChartTab] = useState<'daily' | 'monthly'>('daily');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await syncAll();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    syncAll();
+  }, [syncAll]);
 
   const cur = '₹';
-  const todaysSales = dashboard?.todaysTotalSales ?? invoices.filter((i) => i.status === 'paid').reduce((s, i) => s + i.grandTotal, 0);
-  const todaysBills = dashboard?.todaysTotalBills ?? invoices.length;
-  const totalRevenue = dashboard?.totalRevenue ?? todaysSales;
-  const pendingOrders = dashboard?.pendingOrders ?? orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length;
-  const completedOrders = dashboard?.completedOrders ?? orders.filter((o) => o.status === 'completed').length;
-  const recent = dashboard?.recentTransactions?.length ? dashboard.recentTransactions : invoices.slice(0, 8);
-  const chartData = chartTab === 'daily' ? dashboard?.dailyChart || [] : dashboard?.monthlyChart || [];
+  const paidInvoices = useMemo(() => invoices.filter((i) => i.status === 'paid'), [invoices]);
+  const todaysSales =
+    dashboard?.todaysTotalSales ??
+    paidInvoices.reduce((s, i) => s + i.grandTotal, 0);
+  const todaysBills = dashboard?.todaysTotalBills ?? paidInvoices.length;
+  const totalRevenue =
+    dashboard?.totalRevenue ??
+    paidInvoices.reduce((s, i) => s + i.grandTotal, 0);
+  const pendingOrders =
+    dashboard?.pendingOrders ??
+    orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length;
+  const completedOrders =
+    dashboard?.completedOrders ??
+    orders.filter((o) => o.status === 'completed').length;
+  const recent = dashboard?.recentTransactions?.length
+    ? dashboard.recentTransactions
+    : invoices.slice(0, 8);
+
+  const fallbackDailyChart = useMemo(() => {
+    const map = new Map<string, { label: string; sales: number; bills: number }>();
+    for (const inv of paidInvoices) {
+      const d = new Date(inv.createdAt);
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const prev = map.get(label) || { label, sales: 0, bills: 0 };
+      prev.sales = Number((prev.sales + inv.grandTotal).toFixed(2));
+      prev.bills += 1;
+      map.set(label, prev);
+    }
+    return Array.from(map.values()).slice(-14);
+  }, [paidInvoices]);
+
+  const fallbackMonthlyChart = useMemo(() => {
+    const map = new Map<string, { label: string; sales: number; bills: number }>();
+    for (const inv of paidInvoices) {
+      const d = new Date(inv.createdAt);
+      const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+      const prev = map.get(label) || { label, sales: 0, bills: 0 };
+      prev.sales = Number((prev.sales + inv.grandTotal).toFixed(2));
+      prev.bills += 1;
+      map.set(label, prev);
+    }
+    return Array.from(map.values()).slice(-12);
+  }, [paidInvoices]);
+
+  const chartData =
+    chartTab === 'daily'
+      ? dashboard?.dailyChart?.length
+        ? dashboard.dailyChart
+        : fallbackDailyChart
+      : dashboard?.monthlyChart?.length
+        ? dashboard.monthlyChart
+        : fallbackMonthlyChart;
 
   const kpis = [
     { label: "Today's Total Sales", value: `${cur}${todaysSales.toLocaleString('en-IN')}`, icon: IndianRupee, tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
@@ -28,6 +87,21 @@ export function DashboardView() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">Dashboard Overview</h2>
+          <p className="text-xs text-slate-500">Live sales, bills, and order metrics</p>
+        </div>
+        <button
+          onClick={handleRefresh}
+          disabled={refreshing}
+          className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {kpis.map((k, idx) => {
           const Icon = k.icon;

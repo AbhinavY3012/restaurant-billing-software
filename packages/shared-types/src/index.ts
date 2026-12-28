@@ -1,4 +1,4 @@
-export type UserRole = 'owner' | 'admin' | 'cashier' | 'staff';
+export type UserRole = 'owner' | 'admin' | 'manager' | 'cashier' | 'staff';
 
 export type OrderType = 'dine_in' | 'takeaway';
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
@@ -26,9 +26,43 @@ export interface User {
   businessId: string;
   name: string;
   email: string;
+  phone?: string | null;
+  hotelName?: string | null;
+  hotelLogo?: string | null;
   role: UserRole;
   isActive: boolean;
+  createdBy?: string | null;
+  createdByName?: string | null;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ManagerAnalytics {
+  manager: User;
+  summary: {
+    totalBills: number;
+    paidBills: number;
+    cancelledBills: number;
+    totalRevenue: number;
+    todaysBills: number;
+    todaysSales: number;
+    averageBillValue: number;
+  };
+  byPaymentMethod: {
+    method: string;
+    bills: number;
+    total: number;
+  }[];
+  recentInvoices: {
+    id: string;
+    invoiceNumber: string;
+    orderType: OrderType;
+    tableNumber?: string | null;
+    grandTotal: number;
+    paymentMethod: PaymentMethod;
+    status: InvoiceStatus;
+    createdAt: string;
+  }[];
 }
 
 export interface Category {

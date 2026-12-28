@@ -34,6 +34,15 @@ app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/printers', printersRouter);
 app.use('/api/v1/sync', syncRouter);
 
+// Serve built Admin Panel SPA at /admin if available
+const adminDistDir = path.resolve(__dirname, '../../admin/dist');
+if (process.env.BILLING_SERVE_WEB !== 'false' && fs.existsSync(adminDistDir)) {
+  app.use('/admin', express.static(adminDistDir));
+  app.get(['/admin', '/admin/*'], (_req, res) => {
+    res.sendFile(path.join(adminDistDir, 'index.html'));
+  });
+}
+
 // Serve built Web POS PWA if available (ideal for single-service Render / VPS hosting)
 const webDistDir = path.resolve(__dirname, '../../web/dist');
 if (process.env.BILLING_SERVE_WEB !== 'false' && fs.existsSync(webDistDir)) {

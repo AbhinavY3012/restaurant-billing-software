@@ -23,13 +23,14 @@ CREATE TABLE IF NOT EXISTS businesses (
 -- 2. roles
 CREATE TABLE IF NOT EXISTS roles (
   id SERIAL PRIMARY KEY,
-  name VARCHAR(32) NOT NULL UNIQUE CHECK (name IN ('owner', 'admin', 'cashier', 'staff')),
+  name VARCHAR(32) NOT NULL UNIQUE CHECK (name IN ('owner', 'admin', 'manager', 'cashier', 'staff')),
   description TEXT NOT NULL
 );
 
 INSERT INTO roles (name, description) VALUES
   ('owner', 'Full business owner access across settings, reports, staff, and billing'),
   ('admin', 'Store administrator access for catalog, billing, customers, and reports'),
+  ('manager', 'Billing software manager created by admin with full POS billing access'),
   ('cashier', 'POS billing, orders, customer lookup, and receipt printing'),
   ('staff', 'Order taking and table management')
 ON CONFLICT (name) DO NOTHING;
@@ -41,9 +42,13 @@ CREATE TABLE IF NOT EXISTS users (
   role_id INTEGER NOT NULL REFERENCES roles(id),
   name VARCHAR(100) NOT NULL,
   email VARCHAR(160) NOT NULL UNIQUE,
+  phone VARCHAR(20),
+  hotel_name VARCHAR(120),
+  hotel_logo TEXT,
   password_hash TEXT NOT NULL,
   refresh_token_hash TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

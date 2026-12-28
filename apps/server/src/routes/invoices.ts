@@ -107,7 +107,7 @@ invoicesRouter.post('/', async (req: AuthedRequest, res) => {
   }
 });
 
-invoicesRouter.post('/:id/cancel', requireRole('owner', 'admin', 'cashier'), async (req: AuthedRequest, res) => {
+invoicesRouter.post('/:id/cancel', requireRole('owner', 'admin', 'manager', 'cashier'), async (req: AuthedRequest, res) => {
   try {
     const updated = await withTransaction(async (client) => {
       const invRes = await client.query(

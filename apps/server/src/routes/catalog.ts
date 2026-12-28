@@ -20,7 +20,7 @@ catalogRouter.get('/categories', async (req: AuthedRequest, res) => {
   res.json({ categories: result.rows });
 });
 
-catalogRouter.post('/categories', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.post('/categories', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const parsed = categorySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -53,7 +53,7 @@ catalogRouter.post('/categories', requireRole('owner', 'admin'), async (req: Aut
   }
 });
 
-catalogRouter.put('/categories/:id', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.put('/categories/:id', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const parsed = categorySchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -87,7 +87,7 @@ catalogRouter.put('/categories/:id', requireRole('owner', 'admin'), async (req: 
   res.json({ category });
 });
 
-catalogRouter.delete('/categories/:id', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.delete('/categories/:id', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(
       `DELETE FROM categories WHERE id = $1 AND business_id = $2 RETURNING id`,
@@ -130,7 +130,7 @@ catalogRouter.get('/products', async (req: AuthedRequest, res) => {
   res.json({ products: result.rows });
 });
 
-catalogRouter.post('/products', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.post('/products', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const parsed = productSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -156,7 +156,7 @@ catalogRouter.post('/products', requireRole('owner', 'admin'), async (req: Authe
   res.status(201).json({ product });
 });
 
-catalogRouter.put('/products/:id', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.put('/products/:id', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const parsed = productSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -205,7 +205,7 @@ catalogRouter.put('/products/:id', requireRole('owner', 'admin'), async (req: Au
   res.json({ product });
 });
 
-catalogRouter.delete('/products/:id', requireRole('owner', 'admin'), async (req: AuthedRequest, res) => {
+catalogRouter.delete('/products/:id', requireRole('owner', 'admin', 'manager'), async (req: AuthedRequest, res) => {
   const result = await pool.query(
     `DELETE FROM products WHERE id = $1 AND business_id = $2 RETURNING id`,
     [req.params.id, req.auth!.businessId]

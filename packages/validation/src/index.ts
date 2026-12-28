@@ -3,6 +3,25 @@ import { z } from 'zod';
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
+  loginType: z.enum(['pos', 'admin']).optional().default('pos'),
+});
+
+export const createManagerSchema = z.object({
+  name: z.string().min(2).max(100),
+  email: z.string().email().max(160),
+  phone: z.string().min(7).max(20).optional().or(z.literal('')),
+  hotelName: z.string().min(2).max(120).optional().or(z.literal('')),
+  hotelLogo: z.string().max(2_000_000).optional().or(z.literal('')),
+  password: z.string().min(6).max(100),
+});
+
+export const updateManagerSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  phone: z.string().min(7).max(20).optional().or(z.literal('')),
+  hotelName: z.string().min(2).max(120).optional().or(z.literal('')),
+  hotelLogo: z.string().max(2_000_000).optional().or(z.literal('')),
+  password: z.string().min(6).max(100).optional().or(z.literal('')),
+  isActive: z.boolean().optional(),
 });
 
 export const registerBusinessSchema = z.object({

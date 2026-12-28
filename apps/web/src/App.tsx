@@ -33,6 +33,8 @@ export function App() {
     darkMode,
     isOnline,
     pendingSyncCount,
+    activeTab: tab,
+    setActiveTab: setTab,
     initFromStorage,
     toggleDarkMode,
     logout,
@@ -40,7 +42,6 @@ export function App() {
     connectWebSocket,
   } = usePosStore();
 
-  const [tab, setTab] = useState<Tab>('billing');
   const [mobileMenu, setMobileMenu] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(isStandaloneMode);
@@ -85,7 +86,7 @@ export function App() {
     return connectWebSocket();
   }, [token, connectWebSocket]);
 
-  if (!token || !user) {
+  if (!token || !user || user.role !== 'manager') {
     return (
       <>
         {updateReady && (
@@ -129,8 +130,8 @@ export function App() {
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top POS Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             onClick={() => setMobileMenu(!mobileMenu)}
             className="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0 cursor-pointer"
@@ -138,9 +139,24 @@ export function App() {
           >
             {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
+          {user.hotelLogo ? (
+            <img
+              src={user.hotelLogo}
+              alt={user.hotelName || business?.name || 'Hotel Logo'}
+              className="w-9 h-9 rounded-xl object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0 shadow-sm"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white hidden sm:flex items-center justify-center shrink-0 shadow-sm shadow-emerald-600/25">
+              <Receipt className="w-5 h-5" />
+            </div>
+          )}
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-black tracking-tight truncate max-w-[140px] sm:max-w-xs">{business?.name || 'DineFlow POS'}</h1>
-            <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">{user.name} • <span className="uppercase font-bold">{user.role}</span></p>
+            <h1 className="text-sm sm:text-base font-black tracking-tight truncate max-w-[150px] sm:max-w-xs">
+              {user.hotelName || business?.name || 'DineFlow POS'}
+            </h1>
+            <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {user.name} • <span className="uppercase font-extrabold text-emerald-600 dark:text-emerald-400">{user.role}</span>
+            </p>
           </div>
         </div>
 

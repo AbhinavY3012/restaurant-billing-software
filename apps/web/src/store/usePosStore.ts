@@ -21,6 +21,44 @@ import { offlineDb } from '../lib/offlineDb';
 
 const AUTH_STORAGE_KEY = 'dineflow_pos_auth_v1';
 const DEVICE_ID_KEY = 'dineflow_pos_device_id';
+const TABLE_DRAFTS_KEY = 'dineflow_pos_table_drafts_v1';
+
+export interface TableBillDraft {
+  cart: CartItemInput[];
+  selectedCustomer: Customer | null;
+  billDiscountPercent: number;
+  billDiscountAmount: number;
+  paymentMethod: PaymentMethod;
+}
+
+const EMPTY_DRAFT: TableBillDraft = {
+  cart: [],
+  selectedCustomer: null,
+  billDiscountPercent: 0,
+  billDiscountAmount: 0,
+  paymentMethod: 'cash',
+};
+
+function loadTableDrafts(): Record<string, TableBillDraft> {
+  try {
+    const raw = localStorage.getItem(TABLE_DRAFTS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, TableBillDraft>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTableDrafts(drafts: Record<string, TableBillDraft>): void {
+  try {
+    localStorage.setItem(TABLE_DRAFTS_KEY, JSON.stringify(drafts));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function getDraftKey(orderType: OrderType, tableNumber: string): string {
+  return orderType === 'takeaway' ? 'takeaway' : tableNumber || '1';
+}
 
 function getDeviceId(): string {
   let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -49,7 +87,16 @@ interface PosState {
   printers: PrinterConfig[];
   dashboard: DashboardSummary | null;
 
-  // Cart State
+  // Navigation & Table-wise POS step
+  activeTab: 'dashboard' | 'billing' | 'catalog' | 'orders' | 'customers' | 'history' | 'reports' | 'printers';
+  posStep: 'tables' | 'billing';
+  setActiveTab: (tab: PosState['activeTab']) => void;
+  setPosStep: (step: 'tables' | 'billing') => void;
+  openTableInPos: (tableNumber: string) => void;
+  openTakeawayInPos: () => void;
+
+  // Cart State (synced with active table draft)
+  tableDrafts: Record<string, TableBillDraft>;
   cart: CartItemInput[];
   orderType: OrderType;
   tableNumber: string;
@@ -60,7 +107,7 @@ interface PosState {
 
   initFromStorage: () => Promise<void>;
   toggleDarkMode: () => void;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, loginType?: 'pos' | 'admin') => Promise<void>;
   registerBusiness: (payload: Record<string, string>) => Promise<void>;
   logout: () => void;
 
@@ -101,13 +148,51 @@ export const usePosStore = create<PosState>((set, get) => ({
   printers: [],
   dashboard: null,
 
-  cart: [],
+  activeTab: 'billing',
+  posStep: 'tables',
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setPosStep: (posStep) => set({ posStep }),
+  openTableInPos: (tableNumber) => {
+    set((state) => {
+      const key = getDraftKey('dine_in', tableNumber);
+      const draft = state.tableDrafts[key] || EMPTY_DRAFT;
+      return {
+        activeTab: 'billing',
+        posStep: 'billing',
+        orderType: 'dine_in',
+        tableNumber,
+        cart: draft.cart,
+        selectedCustomer: draft.selectedCustomer,
+        billDiscountPercent: draft.billDiscountPercent,
+        billDiscountAmount: draft.billDiscountAmount,
+        paymentMethod: draft.paymentMethod,
+      };
+    });
+  },
+  openTakeawayInPos: () => {
+    set((state) => {
+      const draft = state.tableDrafts['takeaway'] || EMPTY_DRAFT;
+      return {
+        activeTab: 'billing',
+        posStep: 'billing',
+        orderType: 'takeaway',
+        cart: draft.cart,
+        selectedCustomer: draft.selectedCustomer,
+        billDiscountPercent: draft.billDiscountPercent,
+        billDiscountAmount: draft.billDiscountAmount,
+        paymentMethod: draft.paymentMethod,
+      };
+    });
+  },
+
+  tableDrafts: loadTableDrafts(),
+  cart: loadTableDrafts()['1']?.cart || [],
   orderType: 'dine_in',
   tableNumber: '1',
-  selectedCustomer: null,
-  billDiscountPercent: 0,
-  billDiscountAmount: 0,
-  paymentMethod: 'cash',
+  selectedCustomer: loadTableDrafts()['1']?.selectedCustomer || null,
+  billDiscountPercent: loadTableDrafts()['1']?.billDiscountPercent || 0,
+  billDiscountAmount: loadTableDrafts()['1']?.billDiscountAmount || 0,
+  paymentMethod: loadTableDrafts()['1']?.paymentMethod || 'cash',
 
   toggleDarkMode: () => {
     const next = !get().darkMode;
@@ -162,10 +247,10 @@ export const usePosStore = create<PosState>((set, get) => ({
     }
   },
 
-  login: async (email, password) => {
+  login: async (email, password, loginType = 'pos') => {
     const data = await apiFetch<any>('/api/v1/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, loginType }),
     });
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data));
     set({
@@ -174,7 +259,9 @@ export const usePosStore = create<PosState>((set, get) => ({
       user: data.user,
       business: data.business,
     });
-    await get().syncAll();
+    if (loginType === 'pos') {
+      await get().syncAll();
+    }
   },
 
   registerBusiness: async (payload) => {
@@ -290,54 +377,190 @@ export const usePosStore = create<PosState>((set, get) => ({
   addToCart: (product) => {
     set((state) => {
       const existing = state.cart.find((c) => c.productId === product.id);
-      if (existing) {
-        return {
-          cart: state.cart.map((c) =>
+      const nextCart = existing
+        ? state.cart.map((c) =>
             c.productId === product.id ? { ...c, quantity: c.quantity + 1 } : c
-          ),
-        };
-      }
-      return {
-        cart: [
-          ...state.cart,
-          {
-            productId: product.id,
-            productName: product.name,
-            quantity: 1,
-            unitPrice: product.price,
-            gstPercent: product.gstPercent,
-          },
-        ],
+          )
+        : [
+            ...state.cart,
+            {
+              productId: product.id,
+              productName: product.name,
+              quantity: 1,
+              unitPrice: product.price,
+              gstPercent: product.gstPercent,
+            },
+          ];
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: nextCart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
       };
+      saveTableDrafts(nextDrafts);
+      return { cart: nextCart, tableDrafts: nextDrafts };
     });
   },
 
   updateCartQty: (productId, delta) => {
-    set((state) => ({
-      cart: state.cart
+    set((state) => {
+      const nextCart = state.cart
         .map((c) => (c.productId === productId ? { ...c, quantity: c.quantity + delta } : c))
-        .filter((c) => c.quantity > 0),
-    }));
+        .filter((c) => c.quantity > 0);
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: nextCart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { cart: nextCart, tableDrafts: nextDrafts };
+    });
   },
 
   setItemDiscount: (productId, discountPercent) => {
-    set((state) => ({
-      cart: state.cart.map((c) =>
+    set((state) => {
+      const nextCart = state.cart.map((c) =>
         c.productId === productId ? { ...c, discountPercent: Math.min(100, Math.max(0, discountPercent)) } : c
-      ),
-    }));
+      );
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: nextCart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { cart: nextCart, tableDrafts: nextDrafts };
+    });
   },
 
   removeFromCart: (productId) => {
-    set((state) => ({ cart: state.cart.filter((c) => c.productId !== productId) }));
+    set((state) => {
+      const nextCart = state.cart.filter((c) => c.productId !== productId);
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: nextCart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { cart: nextCart, tableDrafts: nextDrafts };
+    });
   },
 
-  clearCart: () => set({ cart: [], billDiscountPercent: 0, billDiscountAmount: 0, selectedCustomer: null }),
-  setOrderType: (orderType) => set({ orderType }),
-  setTableNumber: (tableNumber) => set({ tableNumber }),
-  setSelectedCustomer: (selectedCustomer) => set({ selectedCustomer }),
-  setBillDiscountPercent: (billDiscountPercent) => set({ billDiscountPercent }),
-  setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
+  clearCart: () => {
+    set((state) => {
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = { ...state.tableDrafts };
+      delete nextDrafts[key];
+      saveTableDrafts(nextDrafts);
+      return { ...EMPTY_DRAFT, tableDrafts: nextDrafts };
+    });
+  },
+
+  setOrderType: (orderType) => {
+    set((state) => {
+      const key = getDraftKey(orderType, state.tableNumber);
+      const draft = state.tableDrafts[key] || EMPTY_DRAFT;
+      return {
+        orderType,
+        cart: draft.cart,
+        selectedCustomer: draft.selectedCustomer,
+        billDiscountPercent: draft.billDiscountPercent,
+        billDiscountAmount: draft.billDiscountAmount,
+        paymentMethod: draft.paymentMethod,
+      };
+    });
+  },
+
+  setTableNumber: (tableNumber) => {
+    set((state) => {
+      const key = getDraftKey(state.orderType, tableNumber);
+      const draft = state.tableDrafts[key] || EMPTY_DRAFT;
+      return {
+        tableNumber,
+        cart: draft.cart,
+        selectedCustomer: draft.selectedCustomer,
+        billDiscountPercent: draft.billDiscountPercent,
+        billDiscountAmount: draft.billDiscountAmount,
+        paymentMethod: draft.paymentMethod,
+      };
+    });
+  },
+
+  setSelectedCustomer: (selectedCustomer) => {
+    set((state) => {
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: state.cart,
+          selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { selectedCustomer, tableDrafts: nextDrafts };
+    });
+  },
+
+  setBillDiscountPercent: (billDiscountPercent) => {
+    set((state) => {
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: state.cart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod: state.paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { billDiscountPercent, tableDrafts: nextDrafts };
+    });
+  },
+
+  setPaymentMethod: (paymentMethod) => {
+    set((state) => {
+      const key = getDraftKey(state.orderType, state.tableNumber);
+      const nextDrafts = {
+        ...state.tableDrafts,
+        [key]: {
+          cart: state.cart,
+          selectedCustomer: state.selectedCustomer,
+          billDiscountPercent: state.billDiscountPercent,
+          billDiscountAmount: state.billDiscountAmount,
+          paymentMethod,
+        },
+      };
+      saveTableDrafts(nextDrafts);
+      return { paymentMethod, tableDrafts: nextDrafts };
+    });
+  },
 
   generateInvoice: async () => {
     const state = get();
@@ -372,7 +595,11 @@ export const usePosStore = create<PosState>((set, get) => ({
         );
         await offlineDb.putInvoice(res.invoice);
         const invoices = await offlineDb.getInvoices();
-        set({ invoices, cart: [], billDiscountPercent: 0, billDiscountAmount: 0 });
+        const key = getDraftKey(state.orderType, state.tableNumber);
+        const nextDrafts = { ...state.tableDrafts };
+        delete nextDrafts[key];
+        saveTableDrafts(nextDrafts);
+        set({ invoices, tableDrafts: nextDrafts, ...EMPTY_DRAFT });
         get().syncAll();
         return res.invoice;
       } catch {
@@ -428,12 +655,15 @@ export const usePosStore = create<PosState>((set, get) => ({
       offlineDb.getInvoices(),
       offlineDb.getPendingSync(),
     ]);
+    const key = getDraftKey(state.orderType, state.tableNumber);
+    const nextDrafts = { ...state.tableDrafts };
+    delete nextDrafts[key];
+    saveTableDrafts(nextDrafts);
     set({
       invoices,
       pendingSyncCount: pending.length,
-      cart: [],
-      billDiscountPercent: 0,
-      billDiscountAmount: 0,
+      tableDrafts: nextDrafts,
+      ...EMPTY_DRAFT,
     });
     return offlineInvoice;
   },
